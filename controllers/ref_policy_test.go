@@ -32,6 +32,8 @@ func TestRefPolicyAccepts(t *testing.T) {
 		"ref+awssecrets://arn:aws:secretsmanager:eu-west-1:123456789012:secret:myteam-AbCdEf#/foo",
 		"ref+awsssm://myteam/mydoc?version=2",
 		"ref+gcpsecrets://project/secret?version=latest",
+		"ref+gcpparams://project/param#/key",
+		"ref+gcpparams://project/param?version=v1&location=europe-west1&render=false",
 		"ref+azurekeyvault://my-vault.vault.azure.net/secret",
 		"ref+azurekeyvault://my-vault/secret",
 		"ref+awssecrets://team/user@corp",
@@ -105,6 +107,8 @@ func TestRefPolicyRejects(t *testing.T) {
 		"encoded name":     "ref+vault://secret/team-a/app?%61ddress=https://attacker.example#key",
 		"bad region":       "ref+awssecrets://myteam/mydoc?region=x.attacker.example",
 		"bad version":      "ref+awsssm://myteam/mydoc?version=1/../2",
+		"location host":    "ref+gcpparams://project/param?location=x.attacker.example",
+		"location case":    "ref+gcpparams://project/param?location=Europe-West1",
 
 		// Path tricks that could leave an allowed prefix.
 		"dot-dot":         "ref+vault://secret/team-a/../platform/crown-jewels#token",

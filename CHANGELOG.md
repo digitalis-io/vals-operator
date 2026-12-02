@@ -15,11 +15,13 @@ Vals-operator uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - ClickHouse + OpenBao e2e test stack (`hack/docker-compose-e2e.yml`): rotation path, DbSecret path, and failure cases. ([#107](https://github.com/digitalis-io/vals-operator/issues/107))
 - Cassandra profile for the e2e stack and `make test-cassandra-e2e`: dynamic credentials issued by OpenBao (login, lease revocation, TTL expiry), password rotation, and failure cases. ([#123](https://github.com/digitalis-io/vals-operator/issues/123))
+- The `gcpparams` provider of vals for GCP Parameter Manager (`ref+gcpparams://project/parameter`), enabled by default, with the query parameters `location` (a lower-case DNS label) and `render`.
 - The annotation `vals-operator.digitalis.io/refresh-requested-at` on a `ValsSecret` reads its backend again on the next reconcile, without waiting for the TTL and without a spec change, in the way `reconcile.fluxcd.io/requestedAt` works for Flux. Each new value is one backend read; the value handled is recorded in a new status field, `status.lastHandledRefreshAt`, only after the read and the write of the Secret or custom target succeeded, so a failed refresh stays pending and is retried with the usual backoff. The Secret is rewritten and its rollouts run only when the data changed, and the annotation is not copied to the Secret. A change of the annotation triggers a reconcile at once. `DbSecret` is not covered. With `manageCrds: false`, apply the updated `ValsSecret` CRD before using it: an older CRD drops the status field, so the operator logs an error and remembers the handled request in memory only, and a restart reads the backend once more for every `ValsSecret` that still carries the annotation. ([#131](https://github.com/digitalis-io/vals-operator/issues/131))
 
 ### Changed
 
 - `hack/docker-compose-e2e.yml` services are grouped by compose profile (`clickhouse`, `cassandra`); `clickhouse` and `configure` now need to be named explicitly or enabled with `--profile clickhouse`. `openbao` still starts by default.
+- vals 0.45.0 → 0.52.0 and controller-runtime 0.24 → 0.25 (Kubernetes libraries 0.37).
 
 ### Deprecated
 
@@ -27,6 +29,7 @@ Vals-operator uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- `ref+gcpsecrets://` leaked goroutines and memory: vals created a Secret Manager client for every read and never closed it, so the operator was eventually killed for running out of memory. vals 0.52.0 reuses one client per process.
 - A change to a `ValsSecret`'s spec, such as a new key under `spec.data`, did not reach its Secret until the Secret's TTL expired, so a workload that mounts the new key failed until then. The operator now records the generation it last applied in a new status field, `status.secretGeneration`, and rewrites the Secret on the first reconcile after the generation changes. A spec change that leaves the data unchanged (for example `spec.ttl`) only updates the field: the Secret is not rewritten and nothing is restarted. A `ValsSecret` without a recorded generation (last applied by an earlier version, or taking over an existing Secret) waits for its TTL once, so upgrading does not re-read every backend at once. With `manageCrds: false`, apply the updated `ValsSecret` CRD; until then the operator keeps the TTL-only behaviour. ([#120](https://github.com/digitalis-io/vals-operator/issues/120))
 - Race condition on startup: `Start()` now performs the initial Vault/OpenBao login synchronously before returning, so `VAULT_TOKEN` is set in the environment before the reconciler processes any `ValsSecret` resources. The `tokenRenewer` goroutine receives the already-obtained token and skips the redundant second login. ([#115](https://github.com/digitalis-io/vals-operator/issues/115))
 
