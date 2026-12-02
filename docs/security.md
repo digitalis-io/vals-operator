@@ -137,22 +137,22 @@ reference must be spelled `ref+k8s://` exactly, so that it always goes through t
 [cross-namespace checks](#cross-namespace-references).
 
 Only these query parameters are accepted: `decode`, `encode`, `fallback_value`,
-`format`, `generation`, `optional`, `region`, `trim`, `trim_nl`, `version`,
-`version_id`, `version_stage`. Others are rejected because vals providers also take
+`format`, `generation`, `location`, `optional`, `region`, `render`, `trim`, `trim_nl`,
+`version`, `version_id`, `version_stage`. Others are rejected because vals providers also take
 parameters that send the request to another server (`address`, `host`, `proto`) or
 load credentials from the operator's pod (`token_file`, `token_env`,
 `password_file`, `credentials_file`, `profile`, ...). Configure those on the operator
-instead, with environment variables. `region` must be a region name, and the other
-parameters, except `fallback_value`, may only hold letters, digits, `.`, `_` and `-`.
+instead, with environment variables. `region` must be a region name, `location`
+a lower-case DNS label (letters, digits and `-`), and the other parameters, except `fallback_value`, may only hold letters, digits, `.`, `_` and `-`.
 
 ### Providers
 
 Only providers that read from a secrets backend set up in the operator's own
 configuration are enabled by default: `awskms`, `awssecrets`, `awsssm`,
-`azurekeyvault`, `bw`, `conjur`, `doppler`, `gcpsecrets`, `gcs`, `gkms`,
-`googlesheets`, `hcpvaultsecrets`, `infisical`, `k8s`, `oci`, `onepasswordconnect`,
-`op`, `openbao`, `pulumistateapi`, `s3`, `scw`, `servercore`, `tss`, `vault` and
-`yclockbox`. A scheme vals adds in a later release is rejected until it is added
+`azurekeyvault`, `bw`, `conjur`, `doppler`, `gcpparams`, `gcpsecrets`, `gcs`,
+`gkms`, `googlesheets`, `hcpvaultsecrets`, `infisical`, `k8s`, `oci`,
+`onepasswordconnect`, `op`, `openbao`, `pulumistateapi`, `s3`, `scw`, `servercore`,
+`tss`, `vault` and `yclockbox`. A scheme vals adds in a later release is rejected until it is added
 to this list.
 
 These providers are disabled by default: `echo`, `envsubst`, `exec`, `file`, `gitlab`, `httpjson`, `keychain`, `sops`, `tfstate`, `tfstateazurerm`, `tfstategitlab`, `tfstategs`, `tfstateremote`, `tfstates3`. They read from the
