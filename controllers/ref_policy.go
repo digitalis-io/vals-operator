@@ -38,6 +38,7 @@ var defaultProviders = map[string]bool{
 	"bw":                 true,
 	"conjur":             true,
 	"doppler":            true,
+	"gcpparams":          true,
 	"gcpsecrets":         true,
 	"gcs":                true,
 	"gkms":               true,
@@ -94,9 +95,11 @@ var safeRefParams = map[string]bool{
 	"fallback_value": true,
 	"format":         true,
 	"generation":     true,
+	"location":       true,
 	"mode":           true,
 	"optional":       true,
 	"recursive":      true,
+	"render":         true,
 	"region":         true,
 	"trim":           true,
 	"trim_nl":        true,
@@ -109,6 +112,9 @@ var (
 	// regionValue keeps `region` to a region name, so it cannot steer an SDK
 	// towards another endpoint host.
 	regionValue = regexp.MustCompile(`^[a-z]{2}(-[a-z]+)+-[0-9]+$`)
+	// locationValue keeps `location` to a single DNS label: gcpparams puts it in
+	// the host name of a regional endpoint.
+	locationValue = regexp.MustCompile(`^[a-z0-9-]+$`)
 	// paramValue bounds every other parameter except fallback_value, which is
 	// returned as the value and never interpreted.
 	paramValue = regexp.MustCompile(`^[A-Za-z0-9._-]*$`)
@@ -264,6 +270,7 @@ func (p *RefPolicy) Validate(ref string) error {
 			switch {
 			case name == "fallback_value":
 			case name == "region" && !regionValue.MatchString(value),
+				name == "location" && !locationValue.MatchString(value),
 				name != "region" && !paramValue.MatchString(value):
 				return fmt.Errorf("reference %q rejected: invalid value for query parameter %q", ref, name)
 			}
