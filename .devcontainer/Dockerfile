@@ -62,8 +62,8 @@ RUN ARCH=$(dpkg --print-architecture) && \
   sudo dpkg -i "git-delta_${GIT_DELTA_VERSION}_${ARCH}.deb" && \
   rm "git-delta_${GIT_DELTA_VERSION}_${ARCH}.deb"
 
-# Install Go — version must match go.mod (go 1.26)
-ARG GO_VERSION=1.26.1
+# Install Go — version must match go.mod (go 1.27)
+ARG GO_VERSION=1.27.4
 RUN ARCH=$(dpkg --print-architecture) && \
   wget -q "https://go.dev/dl/go${GO_VERSION}.linux-${ARCH}.tar.gz" && \
   tar -C /usr/local -xzf "go${GO_VERSION}.linux-${ARCH}.tar.gz" && \

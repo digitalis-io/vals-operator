@@ -22,6 +22,7 @@ Vals-operator uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - `hack/docker-compose-e2e.yml` services are grouped by compose profile (`clickhouse`, `cassandra`); `clickhouse` and `configure` now need to be named explicitly or enabled with `--profile clickhouse`. `openbao` still starts by default.
 - vals 0.45.0 → 0.52.0 and controller-runtime 0.24 → 0.25 (Kubernetes libraries 0.37).
+- Go 1.27.3 → 1.27.4, including the devcontainer and `.go-version`.
 
 ### Deprecated
 

@@ -9,7 +9,7 @@
       "CLAUDE_CODE_VERSION": "latest",
       "GIT_DELTA_VERSION": "0.18.2",
       "ZSH_IN_DOCKER_VERSION": "1.2.0",
-      "GO_VERSION": "1.26.1",
+      "GO_VERSION": "1.27.4",
       "KIND_VERSION": "v0.31.0",
       "KUBEBUILDER_VERSION": "v4.13.0"
     }

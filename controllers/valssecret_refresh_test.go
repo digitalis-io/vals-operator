@@ -52,7 +52,10 @@ var _ = Describe("ValsSecret refresh request", func() {
 	BeforeEach(func() {
 		ctx = context.Background()
 		recorder = record.NewFakeRecorder(100)
+		policy, err := NewRefPolicy("file")
+		Expect(err).NotTo(HaveOccurred())
 		rec = &ValsSecretReconciler{
+			RefPolicy:            policy,
 			Client:               k8sClient,
 			APIReader:            k8sClient,
 			Log:                  logf.Log.WithName("test"),
