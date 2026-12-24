@@ -140,9 +140,10 @@ func (r *DbSecretReconciler) Reconcile(ctx context.Context, req ctrl.Request) (c
 				dmetrics.DbSecretDeletionError.WithLabelValues(dbSecret.Name, dbSecret.Namespace).SetToCurrentTime()
 				return ctrl.Result{}, err
 			}
-			/* mark as deleted in prom */
-			dmetrics.DbSecretExpireTime.WithLabelValues(dbSecret.Name, dbSecret.Namespace).Set(0)
-			dmetrics.DbSecretInfo.WithLabelValues(dbSecret.Name, dbSecret.Namespace).Set(0)
+			/* mark as deleted in prom. The expire time has to go away: as 0 it would read
+			   as expired. */
+			dmetrics.DbSecretExpireTime.DeleteLabelValues(secretName, dbSecret.Namespace)
+			dmetrics.DbSecretInfo.WithLabelValues(secretName, dbSecret.Namespace).Set(0)
 		}
 
 		// Stop reconciliation as the item is being deleted
@@ -171,6 +172,9 @@ func (r *DbSecretReconciler) Reconcile(ctx context.Context, req ctrl.Request) (c
 			r.Log.Info("Updating secret due to invalid expire time", "name", dbSecret.Name, "namespace", dbSecret.Namespace)
 			shouldUpdate = true
 		} else {
+			/* Set on every reconcile, to follow lease renewals and operator restarts */
+			dmetrics.DbSecretExpireTime.WithLabelValues(currentSecret.Name, currentSecret.Namespace).Set(float64(e))
+
 			grace := int64(120) // if expires in less then 2 min, we'll update it
 			if time.Now().Unix() >= e || time.Now().Unix()+grace >= e {
 				shouldUpdate = true
