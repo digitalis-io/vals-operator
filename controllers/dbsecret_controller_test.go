@@ -17,13 +17,25 @@ limitations under the License.
 package controllers
 
 import (
+	"context"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"strconv"
 	"testing"
+	"time"
 
+	"github.com/prometheus/client_golang/prometheus"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
+	ctrl "sigs.k8s.io/controller-runtime"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
 	digitalisiov1beta1 "digitalis.io/vals-operator/apis/digitalis.io/v1beta1"
+	dmetrics "digitalis.io/vals-operator/metrics"
 )
 
 func dbSecretFixture(namespace, mount, role string) *digitalisiov1beta1.DbSecret {
@@ -226,5 +238,116 @@ func TestIsVaultRefAllowed(t *testing.T) {
 					tt.mount, tt.role, tt.namespace, err, tt.wantErr)
 			}
 		})
+	}
+}
+
+// expireTimes returns the vals_operator_dbsecret_expire_time series of a
+// namespace, keyed by secret name.
+func expireTimes(t *testing.T, namespace string) map[string]float64 {
+	t.Helper()
+	registry := prometheus.NewRegistry()
+	registry.MustRegister(dmetrics.DbSecretExpireTime)
+	families, err := registry.Gather()
+	if err != nil {
+		t.Fatalf("Gather() = %v", err)
+	}
+	got := map[string]float64{}
+	for _, family := range families {
+		for _, metric := range family.GetMetric() {
+			labels := map[string]string{}
+			for _, label := range metric.GetLabel() {
+				labels[label.GetName()] = label.GetValue()
+			}
+			if labels["namespace"] == namespace {
+				got[labels["secret"]] = metric.GetGauge().GetValue()
+			}
+		}
+	}
+	return got
+}
+
+// TestDbSecretExpireTimeMetric covers a DbSecret whose Secret already exists, as
+// it is after an operator restart: the metric has to be there without new
+// credentials, follow a lease renewal, and go away with the DbSecret.
+func TestDbSecretExpireTimeMetric(t *testing.T) {
+	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		fmt.Fprint(w, `{"lease_id": "cass000/creds/readonly/AbCdEf123", "lease_duration": 3600, "renewable": true}`)
+	}))
+	defer backend.Close()
+	t.Setenv("BAO_ADDR", "")
+	t.Setenv("VAULT_ADDR", backend.URL)
+	t.Setenv("VAULT_TOKEN", "test")
+
+	scheme := runtime.NewScheme()
+	for _, add := range []func(*runtime.Scheme) error{corev1.AddToScheme, digitalisiov1beta1.AddToScheme} {
+		if err := add(scheme); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	sDef := dbSecretFixture("expire-metric", "cass000", "readonly")
+	sDef.Spec.SecretName = "creds"
+	sDef.Spec.Renew = true
+	expiresOn := time.Now().Unix() + 600
+	secret := &corev1.Secret{
+		ObjectMeta: metav1.ObjectMeta{
+			Name:      "creds",
+			Namespace: sDef.Namespace,
+			Annotations: map[string]string{
+				leaseIdLabel:       "AbCdEf123",
+				leaseDurationLabel: "3600",
+				expiresOnLabel:     strconv.FormatInt(expiresOn, 10),
+			},
+		},
+	}
+
+	ctx := context.Background()
+	c := fake.NewClientBuilder().WithScheme(scheme).WithObjects(sDef, secret).Build()
+	r := &DbSecretReconciler{Client: c, Scheme: scheme, Ctx: ctx, Log: ctrl.Log}
+	reconcile := func() {
+		t.Helper()
+		if _, err := r.Reconcile(ctx, ctrl.Request{NamespacedName: client.ObjectKeyFromObject(sDef)}); err != nil {
+			t.Fatalf("Reconcile() = %v", err)
+		}
+	}
+	check := func(when string, want float64) {
+		t.Helper()
+		got := expireTimes(t, sDef.Namespace)
+		if len(got) != 1 || got["creds"] != want {
+			t.Errorf("%s: expire time = %v, want creds: %v", when, got, want)
+		}
+	}
+
+	reconcile()
+	check("existing secret", float64(expiresOn))
+
+	// One minute left: the lease is renewed for another hour.
+	if err := c.Get(ctx, client.ObjectKeyFromObject(secret), secret); err != nil {
+		t.Fatal(err)
+	}
+	secret.Annotations[expiresOnLabel] = strconv.FormatInt(time.Now().Unix()+60, 10)
+	if err := c.Update(ctx, secret); err != nil {
+		t.Fatal(err)
+	}
+	reconcile()
+	reconcile()
+	if err := c.Get(ctx, client.ObjectKeyFromObject(secret), secret); err != nil {
+		t.Fatal(err)
+	}
+	renewed, err := strconv.ParseInt(secret.Annotations[expiresOnLabel], 10, 64)
+	if err != nil || renewed < time.Now().Unix()+3000 {
+		t.Fatalf("lease was not renewed: %s = %q", expiresOnLabel, secret.Annotations[expiresOnLabel])
+	}
+	check("renewed lease", float64(renewed))
+
+	if err := c.Get(ctx, client.ObjectKeyFromObject(sDef), sDef); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Delete(ctx, sDef); err != nil {
+		t.Fatal(err)
+	}
+	reconcile()
+	if got := expireTimes(t, sDef.Namespace); len(got) != 0 {
+		t.Errorf("deleted DbSecret: expire time = %v, want no series", got)
 	}
 }
