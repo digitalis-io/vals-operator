@@ -237,7 +237,6 @@ Runnable manifests live in [config/samples/](config/samples).
 
 Bug reports, feature requests and pull requests are welcome. See
 [CONTRIBUTING.md](CONTRIBUTING.md) for how to build and test, and
-[CHANGELOG.md](CHANGELOG.md) for the release history.
 
 ## License
 
