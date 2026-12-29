@@ -262,3 +262,39 @@ var _ = Describe("ValsSecret spec change before the TTL expires", func() {
 		expectGenerationRecorded(name)
 	})
 })
+
+// A pod template has no annotations unless the user sets some.
+var _ = Describe("ValsSecret rollout of a workload without pod annotations", func() {
+	const ns = "rollout-no-annotations"
+
+	It("restarts Deployments and StatefulSets", func() {
+		ctx := context.Background()
+		rec := &ValsSecretReconciler{Client: k8sClient, Log: logf.Log.WithName("test"), Ctx: ctx}
+		Expect(k8sClient.Create(ctx, &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: ns}})).To(Succeed())
+
+		meta := metav1.ObjectMeta{Name: "web", Namespace: ns}
+		labels := map[string]string{"app": "web"}
+		selector := &metav1.LabelSelector{MatchLabels: labels}
+		template := corev1.PodTemplateSpec{
+			ObjectMeta: metav1.ObjectMeta{Labels: labels},
+			Spec:       corev1.PodSpec{Containers: []corev1.Container{{Name: "web", Image: "web"}}},
+		}
+		deployment := &appsv1.Deployment{
+			ObjectMeta: meta, Spec: appsv1.DeploymentSpec{Selector: selector, Template: template}}
+		statefulSet := &appsv1.StatefulSet{
+			ObjectMeta: meta, Spec: appsv1.StatefulSetSpec{Selector: selector, Template: template}}
+		Expect(k8sClient.Create(ctx, deployment)).To(Succeed())
+		Expect(k8sClient.Create(ctx, statefulSet)).To(Succeed())
+
+		sDef := &secretv1.ValsSecret{ObjectMeta: meta}
+		for _, kind := range []string{"Deployment", "StatefulSet"} {
+			Expect(rec.rollout(sDef, secretv1.RolloutTarget{Kind: kind, Name: "web"})).To(Succeed())
+		}
+
+		key := types.NamespacedName{Name: "web", Namespace: ns}
+		Expect(k8sClient.Get(ctx, key, deployment)).To(Succeed())
+		Expect(deployment.Spec.Template.Annotations).To(HaveKey(restartedAnnotation))
+		Expect(k8sClient.Get(ctx, key, statefulSet)).To(Succeed())
+		Expect(statefulSet.Spec.Template.Annotations).To(HaveKey(restartedAnnotation))
+	})
+})
