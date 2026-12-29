@@ -34,7 +34,7 @@ the result written into a Secret in their own namespace.
 | A tenant hides a second reference after an allowed one, or points an allowed reference at another server with `?address=` or `user@host` | [Every reference is checked for shape](#reference-format) before the allowlist and before any backend call. Not configurable. |
 | A tenant reads another namespace's Kubernetes Secrets via `ref+k8s://` | [`-disable-namespace-sync`, `-allowed-namespaces-for-sync`](#cross-namespace-references) |
 | A template exfiltrates the operator's own environment, including its backend token | `env`, `expandenv` and `getHostByName` are removed from the template function set. Not configurable. |
-| A `DbSecret` overwrites an unrelated Secret by naming it in `secretName` | The operator refuses to write to a Secret it does not own. |
+| A `DbSecret` overwrites or deletes an unrelated Secret by naming it in `secretName` | The operator refuses to write to or delete a Secret the `DbSecret` does not own, or to renew or revoke its lease. |
 | Credentials outlive the resource that requested them | Vault/OpenBao leases are revoked on rotation and on deletion. Leases orphaned by versions before this behaviour existed must be revoked in the backend — see [Upgrade notes](upgrading.md). |
 | The operator reaches namespaces it has no business in | `-watch-namespaces`, `-exclude-namespaces` |
 | A tenant uses `spec.target` to write into a resource type it should not, or to a privileged kind | [`-enable-custom-targets`, `-allowed-target-resources`](#custom-targets); RBAC groups, `apiextensions`, ServiceAccounts, Pods, Nodes, Namespaces and PersistentVolumes can never be targeted; targets are same-namespace only |

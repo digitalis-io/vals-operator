@@ -44,7 +44,6 @@ import (
 	dmetrics "digitalis.io/vals-operator/metrics"
 	"digitalis.io/vals-operator/utils"
 	"digitalis.io/vals-operator/vault"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
 
 // DbSecretReconciler reconciles a DbSecret object
@@ -121,6 +120,14 @@ func (r *DbSecretReconciler) Reconcile(ctx context.Context, req ctrl.Request) (c
 		// The object is being deleted
 		r.clearErrorCount(&dbSecret)
 		if utils.ContainsString(dbSecret.GetFinalizers(), valsDbSecretFinalizerName) {
+			/* spec.secretName is free-form, so it may name a Secret upsertSecret refused to
+			   take over. That one, and any lease on it, is not ours to remove. */
+			if currentSecret != nil {
+				if err := ownedByDbSecret(&dbSecret, currentSecret); err != nil {
+					r.Log.Info("Leaving secret in place", "name", dbSecret.Name, "namespace", dbSecret.Namespace, "reason", err.Error())
+					currentSecret = nil
+				}
+			}
 			err := r.revokeLease(&dbSecret, currentSecret)
 			if err != nil {
 				// log the error but continue
@@ -128,7 +135,7 @@ func (r *DbSecretReconciler) Reconcile(ctx context.Context, req ctrl.Request) (c
 				dmetrics.DbSecretRevokationError.WithLabelValues(dbSecret.Name, dbSecret.Namespace).SetToCurrentTime()
 			}
 			// our finalizer is present, so lets handle any external dependency
-			if err := r.deleteSecret(ctx, &dbSecret); err != nil {
+			if err := r.deleteSecret(ctx, currentSecret); err != nil {
 				r.Log.Error(err, "Error deleting from database secret", "name", dbSecret.Name, "namespace", dbSecret.Namespace)
 				dmetrics.DbSecretDeletionError.WithLabelValues(dbSecret.Name, dbSecret.Namespace).SetToCurrentTime()
 				return ctrl.Result{}, client.IgnoreNotFound(err)
@@ -160,6 +167,20 @@ func (r *DbSecretReconciler) Reconcile(ctx context.Context, req ctrl.Request) (c
 		}
 		dmetrics.DbSecretError.WithLabelValues(dbSecret.Name, dbSecret.Namespace).SetToCurrentTime()
 		return ctrl.Result{}, nil
+	}
+
+	/* Checked before the lease on the secret is renewed or revoked, and before new
+	   credentials are issued that upsertSecret would then refuse to store. */
+	if currentSecret != nil {
+		if err := ownedByDbSecret(&dbSecret, currentSecret); err != nil {
+			r.Log.Error(err, "Refusing to manage secret", "name", dbSecret.Name, "namespace", dbSecret.Namespace)
+			if r.recordingEnabled(&dbSecret) {
+				r.Recorder.Event(&dbSecret, corev1.EventTypeWarning, "Denied", err.Error())
+			}
+			dmetrics.DbSecretFailures.Inc()
+			dmetrics.DbSecretError.WithLabelValues(dbSecret.Name, dbSecret.Namespace).SetToCurrentTime()
+			return ctrl.Result{}, err
+		}
 	}
 
 	if currentSecret != nil && currentSecret.Name != "" {
@@ -393,7 +414,7 @@ func ownedByDbSecret(sDef *digitalisiov1beta1.DbSecret, secret *corev1.Secret) e
 			return nil
 		}
 	}
-	return fmt.Errorf("secret %s in namespace %s already exists and is not owned by DbSecret %s: refusing to overwrite it",
+	return fmt.Errorf("secret %s in namespace %s already exists and is not owned by DbSecret %s: refusing to modify it",
 		secret.Name, secret.Namespace, sDef.Name)
 }
 
@@ -403,7 +424,8 @@ func (r *DbSecretReconciler) upsertSecret(sDef *digitalisiov1beta1.DbSecret, cre
 
 	secretName := r.getSecretName(sDef)
 
-	if secret == nil {
+	isNew := secret == nil
+	if isNew {
 		secret = &corev1.Secret{}
 	} else if err := ownedByDbSecret(sDef, secret); err != nil {
 		/* Never take over a secret this DbSecret doesn't already own: spec.secretName
@@ -469,7 +491,9 @@ func (r *DbSecretReconciler) upsertSecret(sDef *digitalisiov1beta1.DbSecret, cre
 	r.Log.Info(fmt.Sprintf("Creating secret %s", secretName))
 
 	err = r.Create(r.Ctx, secret)
-	if errors.IsAlreadyExists(err) {
+	/* A new secret that already exists was created by someone else since it was read,
+	   so it has not been through the ownership check. */
+	if errors.IsAlreadyExists(err) && !isNew {
 		err = r.Update(r.Ctx, secret)
 	}
 
@@ -529,17 +553,13 @@ func (r *DbSecretReconciler) getSecret(secretName string, namespace string) (*co
 	return &secret, nil
 }
 
-// deleteSecret will delete a secret given its namespace and name
-func (r *DbSecretReconciler) deleteSecret(ctx context.Context, sDef *digitalisiov1beta1.DbSecret) error {
-	secretName := r.getSecretName(sDef)
-
-	secret := &corev1.Secret{
-		ObjectMeta: metav1.ObjectMeta{
-			Namespace: sDef.Namespace,
-			Name:      secretName,
-		},
+// deleteSecret deletes the given secret, if there is one. The UID precondition
+// keeps it from deleting another secret created under the same name since it was read.
+func (r *DbSecretReconciler) deleteSecret(ctx context.Context, secret *corev1.Secret) error {
+	if secret == nil {
+		return nil
 	}
-	return client.IgnoreNotFound(r.Delete(ctx, secret))
+	return client.IgnoreNotFound(r.Delete(ctx, secret, client.Preconditions{UID: &secret.UID}))
 }
 
 func (r *DbSecretReconciler) clearErrorCount(valsSecret *digitalisiov1beta1.DbSecret) {

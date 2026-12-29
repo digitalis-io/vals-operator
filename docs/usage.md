@@ -308,8 +308,8 @@ registered in OpenBao before the mount is created.
 `vault:` is the field name for both backends; it configures whichever of Vault or
 OpenBao the operator is connected to.
 
-The operator will not write to a Secret it does not own, so `secretName` cannot be
-pointed at an existing unrelated Secret.
+The operator will not write to or delete a Secret the `DbSecret` does not own, so
+`secretName` cannot be pointed at an existing unrelated Secret.
 
 ## Rollouts
 
